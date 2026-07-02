@@ -14,6 +14,11 @@ import { KeywordsModule } from "./keywords/keywords.module";
 import { ContentModule } from "./content/content.module";
 import { RankingsModule } from "./rankings/rankings.module";
 import { QueueModule } from "./queue/queue.module";
+import { CompetitorsModule } from "./competitors/competitors.module";
+import { InternalLinksModule } from "./internal-links/internal-links.module";
+import { IntegrationsModule } from "./integrations/integrations.module";
+import { ReportsModule } from "./reports/reports.module";
+import { AnalyticsModule } from "./analytics/analytics.module";
 
 @Module({
   imports: [
@@ -35,6 +40,11 @@ import { QueueModule } from "./queue/queue.module";
     ContentModule,
     RankingsModule,
     QueueModule,
+    CompetitorsModule,
+    InternalLinksModule,
+    IntegrationsModule,
+    ReportsModule,
+    AnalyticsModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
