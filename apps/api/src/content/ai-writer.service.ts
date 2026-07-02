@@ -61,7 +61,16 @@ export class AiWriterService {
 
       if (!text) return null;
 
-      const generated = this.parseResponse(text);
+      let generated = this.parseResponse(text);
+
+      // Models routinely undershoot word targets; run one expansion pass
+      // when the draft comes back clearly under the brief's minimum.
+      const minWords = (brief.minWords as number) || 1500;
+      const wordCount = generated.content.split(/\s+/).filter(Boolean).length;
+      if (wordCount > 0 && wordCount < minWords * 0.85) {
+        const expanded = await this.expandArticle(generated, minWords);
+        if (expanded) generated = expanded;
+      }
 
       // Save generated content to article
       await this.prisma.article.update({
@@ -123,6 +132,54 @@ export class AiWriterService {
       choices?: Array<{ message?: { content?: string } }>;
     };
     return data.choices?.[0]?.message?.content ?? null;
+  }
+
+  /**
+   * Ask the provider to expand a too-short draft to the target length,
+   * keeping structure and metadata. Returns null on failure so the caller
+   * falls back to the original draft.
+   */
+  private async expandArticle(
+    draft: GeneratedArticle,
+    minWords: number,
+  ): Promise<GeneratedArticle | null> {
+    const prompt = `
+The following article draft is too short. Expand it to at least ${minWords} words while keeping the same structure, headings, tone and topic. Deepen each section with practical examples, specifics, and actionable detail — do not pad with fluff or repeat sentences.
+
+Current draft (markdown):
+${draft.content}
+
+Return ONLY a JSON object in this exact structure (no other text):
+{
+  "content": "full expanded markdown article here",
+  "metaTitle": ${JSON.stringify(draft.metaTitle)},
+  "metaDescription": ${JSON.stringify(draft.metaDescription)},
+  "faqSchema": []
+}
+    `.trim();
+
+    try {
+      const text =
+        this.provider === "openai"
+          ? await this.completeWithOpenAI(prompt)
+          : await this.completeWithAnthropic(prompt);
+      if (!text) return null;
+
+      const expanded = this.parseResponse(text);
+      const grew =
+        expanded.content.split(/\s+/).filter(Boolean).length >
+        draft.content.split(/\s+/).filter(Boolean).length;
+      if (!grew) return null;
+
+      // Keep the original metadata/schema; only the body was expanded
+      return {
+        ...draft,
+        content: expanded.content,
+      };
+    } catch (error) {
+      console.error("Expansion pass failed:", error);
+      return null;
+    }
   }
 
   private buildPrompt(
