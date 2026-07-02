@@ -11,6 +11,10 @@ export const envSchema = z.object({
   JWT_REFRESH_TTL: z.string().default("30d"),
   REDIS_URL: z.string().default("redis://localhost:6379"),
   ANTHROPIC_API_KEY: z.string().optional(),
+  OPENAI_API_KEY: z.string().optional(),
+  AI_PROVIDER: z.enum(["anthropic", "openai"]).optional(),
+  ANTHROPIC_MODEL: z.string().optional(),
+  OPENAI_MODEL: z.string().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

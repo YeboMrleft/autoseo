@@ -12,19 +12,35 @@ export interface GeneratedArticle {
   schemaMarkup: Record<string, unknown>;
 }
 
+type AiProvider = "anthropic" | "openai";
+
 @Injectable()
 export class AiWriterService {
-  private readonly anthropic: Anthropic;
+  private readonly provider: AiProvider;
+  private readonly anthropic?: Anthropic;
 
   constructor(private readonly prisma: PrismaService) {
-    this.anthropic = new Anthropic({
-      apiKey: process.env.ANTHROPIC_API_KEY,
-    });
+    // AI_PROVIDER wins if set; otherwise use whichever key is configured
+    // (Anthropic preferred when both are present).
+    const configured = process.env.AI_PROVIDER?.toLowerCase();
+    if (configured === "openai" || configured === "anthropic") {
+      this.provider = configured;
+    } else {
+      this.provider = process.env.ANTHROPIC_API_KEY
+        ? "anthropic"
+        : "openai";
+    }
+
+    if (this.provider === "anthropic") {
+      this.anthropic = new Anthropic({
+        apiKey: process.env.ANTHROPIC_API_KEY,
+      });
+    }
   }
 
   /**
    * Generate a complete, EEAT-optimized article from a brief.
-   * Calls Claude API to produce SEO-rich content.
+   * Calls the configured AI provider (Anthropic Claude or OpenAI).
    */
   async generateArticle(articleId: string): Promise<GeneratedArticle | null> {
     const article = await this.prisma.article.findUnique({
@@ -38,21 +54,14 @@ export class AiWriterService {
     const prompt = this.buildPrompt(article.title, brief);
 
     try {
-      const response = await this.anthropic.messages.create({
-        model: "claude-opus-4-1",
-        max_tokens: 4096,
-        messages: [
-          {
-            role: "user",
-            content: prompt,
-          },
-        ],
-      });
+      const text =
+        this.provider === "openai"
+          ? await this.completeWithOpenAI(prompt)
+          : await this.completeWithAnthropic(prompt);
 
-      const textContent = response.content.find((block) => block.type === "text");
-      if (!textContent || textContent.type !== "text") return null;
+      if (!text) return null;
 
-      const generated = this.parseResponse(textContent.text);
+      const generated = this.parseResponse(text);
 
       // Save generated content to article
       await this.prisma.article.update({
@@ -71,6 +80,49 @@ export class AiWriterService {
       console.error(`Failed to generate article ${articleId}:`, error);
       return null;
     }
+  }
+
+  private async completeWithAnthropic(prompt: string): Promise<string | null> {
+    if (!this.anthropic) return null;
+    const response = await this.anthropic.messages.create({
+      model: process.env.ANTHROPIC_MODEL || "claude-sonnet-5",
+      max_tokens: 8192,
+      messages: [{ role: "user", content: prompt }],
+    });
+
+    const textContent = response.content.find((block) => block.type === "text");
+    return textContent && textContent.type === "text" ? textContent.text : null;
+  }
+
+  private async completeWithOpenAI(prompt: string): Promise<string | null> {
+    const apiKey = process.env.OPENAI_API_KEY;
+    if (!apiKey) {
+      throw new Error("OPENAI_API_KEY is not configured");
+    }
+
+    const res = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: process.env.OPENAI_MODEL || "gpt-4o",
+        max_tokens: 8192,
+        response_format: { type: "json_object" },
+        messages: [{ role: "user", content: prompt }],
+      }),
+    });
+
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new Error(`OpenAI API returned HTTP ${res.status}: ${body.slice(0, 300)}`);
+    }
+
+    const data = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    return data.choices?.[0]?.message?.content ?? null;
   }
 
   private buildPrompt(
@@ -105,7 +157,7 @@ ${keywords.join(", ")}
 8. Use lists and tables where appropriate for readability
 
 **Output Format:**
-Return the article in this exact JSON structure:
+Return ONLY a JSON object in this exact structure (no other text):
 {
   "content": "full markdown article here",
   "metaTitle": "SEO-optimized title (60 chars max)",
