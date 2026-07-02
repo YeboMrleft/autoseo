@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  InternalServerErrorException,
   Param,
   Patch,
   Post,
@@ -9,7 +10,7 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
-import { OrgRole } from "@autoseo/database";
+import { ArticleStatus, OrgRole } from "@autoseo/database";
 import { JwtAuthGuard } from "../auth/guards/jwt-auth.guard";
 import { OrgRolesGuard, RequireOrgRole } from "../auth/guards/org-roles.guard";
 import { AiWriterService } from "./ai-writer.service";
@@ -51,7 +52,12 @@ export class ContentController {
     @Query("status") status?: string,
   ) {
     return this.prisma.article.findMany({
-      where: { projectId, ...(status ? { status } : {}) },
+      where: {
+        projectId,
+        ...(status && status in ArticleStatus
+          ? { status: status as ArticleStatus }
+          : {}),
+      },
       include: { keyword: { select: { phrase: true, searchVolume: true } } },
       orderBy: { createdAt: "desc" },
     });
@@ -77,13 +83,15 @@ export class ContentController {
     @Param("projectId") projectId: string,
     @Param("articleId") articleId: string,
   ) {
-    const article = await this.prisma.article.findFirstOrThrow({
+    await this.prisma.article.findFirstOrThrow({
       where: { id: articleId, projectId },
     });
 
     const generated = await this.writer.generateArticle(articleId);
     if (!generated) {
-      throw new Error("Failed to generate article content");
+      throw new InternalServerErrorException(
+        "Failed to generate article content",
+      );
     }
 
     return {
@@ -101,6 +109,12 @@ export class ContentController {
     @Param("articleId") articleId: string,
     @Body() dto: PublishArticleDto,
   ) {
+    // Scope to the project so an article ID from another tenant can't be
+    // published through this route
+    await this.prisma.article.findFirstOrThrow({
+      where: { id: articleId, projectId },
+    });
+
     return this.prisma.article.update({
       where: { id: articleId },
       data: {

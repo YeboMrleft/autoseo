@@ -9,7 +9,7 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(
+export async function api<T = any>(
   path: string,
   options: RequestInit & { token?: string } = {},
 ): Promise<T> {

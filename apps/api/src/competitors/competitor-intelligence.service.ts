@@ -1,4 +1,5 @@
 import { Injectable, BadRequestException } from "@nestjs/common";
+import { Prisma } from "@autoseo/database";
 import { PrismaService } from "../prisma/prisma.service";
 
 export interface CompetitorAnalysis {
@@ -63,7 +64,7 @@ export class CompetitorIntelligenceService {
     });
 
     if (competitor.metrics) {
-      return competitor.metrics as CompetitorAnalysis;
+      return competitor.metrics as unknown as CompetitorAnalysis;
     }
 
     // Return placeholder until analysis completes
@@ -162,7 +163,7 @@ export class CompetitorIntelligenceService {
     await this.prisma.competitor.update({
       where: { id: competitorId },
       data: {
-        metrics: analysis,
+        metrics: analysis as unknown as Prisma.InputJsonValue,
         lastAnalyzedAt: new Date(),
       },
     });

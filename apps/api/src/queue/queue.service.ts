@@ -66,7 +66,7 @@ export class QueueService {
   /**
    * Weekly SEO audit
    */
-  @Cron(CronExpression.EVERY_WEEK_ON_MONDAY_AT_MIDNIGHT)
+  @Cron("0 0 * * 1") // every Monday at midnight
   async weeklyAudit() {
     const crawls = await this.prisma.crawl.findMany({
       where: { status: "COMPLETED" },

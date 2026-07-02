@@ -68,7 +68,7 @@ export class SeoAuditService {
 
   async listIssues(projectId: string, limit = 50) {
     return this.prisma.seoIssue.findMany({
-      where: { projectId },
+      where: { projectId, resolvedAt: null },
       orderBy: [{ severity: "asc" }, { createdAt: "desc" }],
       take: limit,
     });

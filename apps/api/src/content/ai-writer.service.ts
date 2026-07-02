@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { Anthropic } from "@anthropic-ai/sdk";
 import { PrismaService } from "../prisma/prisma.service";
-import { ArticleStatus } from "@autoseo/database";
+import { ArticleStatus, Prisma } from "@autoseo/database";
 
 export interface GeneratedArticle {
   title: string;
@@ -62,7 +62,7 @@ export class AiWriterService {
           content: generated.content,
           metaTitle: generated.metaTitle,
           metaDescription: generated.metaDescription,
-          schemaMarkup: generated.schemaMarkup,
+          schemaMarkup: generated.schemaMarkup as Prisma.InputJsonValue,
         },
       });
 

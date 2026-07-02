@@ -35,12 +35,15 @@ export class ContentStrategistService {
       },
     });
 
-    if (clusters.length === 0) {
+    // Clusters can end up empty (keyword deletion sets clusterId to null)
+    const populated = clusters.filter((c) => c.keywords.length > 0);
+
+    if (populated.length === 0) {
       return { clusters: [] };
     }
 
     const strategy: ContentStrategy = {
-      clusters: clusters.map((cluster, idx) => {
+      clusters: populated.map((cluster, idx) => {
         const topKeyword = cluster.keywords[0];
         const avgVolume = Math.round(
           cluster.keywords.reduce((sum, k) => sum + (k.searchVolume ?? 0), 0) /
@@ -131,7 +134,7 @@ export class ContentStrategistService {
         estimatedTraffic: Math.round(topVol * 0.3),
       },
       {
-        title: `${topKw} in 2024: Best Practices & Examples`,
+        title: `${topKw} in ${new Date().getFullYear()}: Best Practices & Examples`,
         keywords: [topKw, ...keywords.slice(1, 2).map((k) => k.phrase)],
         type: "supporting",
         estimatedTraffic: Math.round(topVol * 0.2),

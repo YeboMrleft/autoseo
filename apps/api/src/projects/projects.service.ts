@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
+import { Prisma } from "@autoseo/database";
 import { PrismaService } from "../prisma/prisma.service";
 import { CreateProjectDto } from "./dto/create-project.dto";
 
@@ -12,7 +13,7 @@ export class ProjectsService {
         organizationId,
         name: dto.name,
         domain: dto.domain,
-        settings: dto.settings ?? {},
+        settings: (dto.settings ?? {}) as Prisma.InputJsonValue,
       },
     });
   }

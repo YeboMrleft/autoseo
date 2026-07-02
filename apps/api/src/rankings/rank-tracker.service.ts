@@ -28,8 +28,10 @@ export class RankTrackerService {
     const checks: RankingCheck[] = [];
 
     for (const keyword of keywords) {
-      // Simulate rank check (in production, call SerpAPI)
-      const position = Math.floor(Math.random() * 100) || undefined;
+      // Simulate rank check (in production, call SerpAPI).
+      // ~10% of checks come back unranked; ranked positions are 1-100.
+      const position =
+        Math.random() < 0.1 ? undefined : Math.floor(Math.random() * 100) + 1;
       const change = Math.floor(Math.random() * 20) - 10;
       const features = this.generateFeatures();
 
@@ -76,6 +78,8 @@ export class RankTrackerService {
       orderBy: { checkedAt: "asc" },
     });
 
+    const ranked = rankings.filter((r) => r.position !== null);
+
     return {
       keyword: keyword.phrase,
       history: rankings.map((r) => ({
@@ -83,12 +87,14 @@ export class RankTrackerService {
         position: r.position,
         features: (r.serpFeatures as any)?.features || [],
       })),
-      currentPosition: rankings[rankings.length - 1]?.position || null,
-      avgPosition: Math.round(
-        rankings
-          .filter((r) => r.position)
-          .reduce((sum, r) => sum + (r.position || 0), 0) / rankings.length,
-      ),
+      currentPosition: rankings[rankings.length - 1]?.position ?? null,
+      avgPosition:
+        ranked.length > 0
+          ? Math.round(
+              ranked.reduce((sum, r) => sum + (r.position || 0), 0) /
+                ranked.length,
+            )
+          : null,
     };
   }
 

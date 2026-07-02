@@ -37,16 +37,30 @@ export class NotificationsService {
     const webhookUrl = (slackIntegration.config as any).webhookUrl;
     if (!webhookUrl) return;
 
-    // In production, make actual HTTP POST to Slack:
-    // const message = {
-    //   text: payload.title,
-    //   blocks: [
-    //     { type: "section", text: { type: "mrkdwn", text: payload.message } },
-    //   ],
-    // };
-    // await fetch(webhookUrl, { method: "POST", body: JSON.stringify(message) });
-
-    console.log(`[Slack] ${payload.title}: ${payload.message}`);
+    try {
+      const res = await fetch(webhookUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: payload.title,
+          blocks: [
+            {
+              type: "section",
+              text: {
+                type: "mrkdwn",
+                text: `*${payload.title}*\n${payload.message}`,
+              },
+            },
+          ],
+        }),
+      });
+      if (!res.ok) {
+        console.error(`[Slack] Webhook returned HTTP ${res.status}`);
+      }
+    } catch (error) {
+      // Notifications must never break the workflow that triggered them
+      console.error("[Slack] Failed to deliver notification:", error);
+    }
   }
 
   /**
@@ -67,18 +81,26 @@ export class NotificationsService {
     const webhookUrl = (discordIntegration.config as any).webhookUrl;
     if (!webhookUrl) return;
 
-    // In production, make actual HTTP POST to Discord:
-    // const embed = {
-    //   title: payload.title,
-    //   description: payload.message,
-    //   color: 3447003,
-    // };
-    // await fetch(webhookUrl, {
-    //   method: "POST",
-    //   body: JSON.stringify({ embeds: [embed] }),
-    // });
-
-    console.log(`[Discord] ${payload.title}: ${payload.message}`);
+    try {
+      const res = await fetch(webhookUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          embeds: [
+            {
+              title: payload.title,
+              description: payload.message,
+              color: 3447003,
+            },
+          ],
+        }),
+      });
+      if (!res.ok) {
+        console.error(`[Discord] Webhook returned HTTP ${res.status}`);
+      }
+    } catch (error) {
+      console.error("[Discord] Failed to deliver notification:", error);
+    }
   }
 
   /**

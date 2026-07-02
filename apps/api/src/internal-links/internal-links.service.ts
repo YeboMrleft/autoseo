@@ -1,4 +1,5 @@
-import { Injectable } from "@nestjs/common";
+import { BadRequestException, Injectable } from "@nestjs/common";
+import { SuggestionStatus } from "@autoseo/database";
 import { PrismaService } from "../prisma/prisma.service";
 
 export interface LinkSuggestion {
@@ -111,6 +112,16 @@ export class InternalLinksService {
     toPageId: string,
     anchorText: string,
   ) {
+    // Both pages must belong to this project — page IDs are user-supplied
+    const pageCount = await this.prisma.page.count({
+      where: { projectId, id: { in: [fromPageId, toPageId] } },
+    });
+    if (pageCount !== 2 || fromPageId === toPageId) {
+      throw new BadRequestException(
+        "Both pages must exist in this project and be different",
+      );
+    }
+
     return this.prisma.internalLinkSuggestion.create({
       data: {
         projectId,
@@ -127,7 +138,12 @@ export class InternalLinksService {
    */
   async getSuggestions(projectId: string, status?: string) {
     return this.prisma.internalLinkSuggestion.findMany({
-      where: { projectId, ...(status ? { status } : {}) },
+      where: {
+        projectId,
+        ...(status && status in SuggestionStatus
+          ? { status: status as SuggestionStatus }
+          : {}),
+      },
       include: {
         fromPage: { select: { url: true } },
         toPage: { select: { url: true } },
@@ -137,8 +153,14 @@ export class InternalLinksService {
   }
 
   private calculateRelevance(title1: string, title2: string): number {
-    const words1 = new Set(title1.toLowerCase().split(/\s+/));
-    const words2 = new Set(title2.toLowerCase().split(/\s+/));
+    const tokenize = (t: string) =>
+      new Set(t.toLowerCase().split(/\s+/).filter(Boolean));
+    const words1 = tokenize(title1);
+    const words2 = tokenize(title2);
+
+    // Pages without usable titles can't be scored — don't let two empty
+    // titles register as a perfect match.
+    if (words1.size === 0 || words2.size === 0) return 0;
 
     const intersection = new Set([...words1].filter((w) => words2.has(w)));
     const union = new Set([...words1, ...words2]);
