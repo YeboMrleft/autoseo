@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: autoseo-api
+    env: node
+    buildCommand: pnpm install && pnpm --filter @autoseo/api build
+    startCommand: pnpm --filter @autoseo/api start
+    envVars:
+      - key: OPENAI_API_KEY
+        scope: build,run
+      - key: AI_PROVIDER
+        value: openai
+      - key: NODE_ENV
+        value: production
