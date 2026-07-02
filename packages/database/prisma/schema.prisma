@@ -1,0 +1,403 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Identity & Multi-Tenancy
+// ─────────────────────────────────────────────────────────────
+
+model User {
+  id            String       @id @default(cuid())
+  email         String       @unique
+  passwordHash  String?
+  name          String
+  avatarUrl     String?
+  emailVerified DateTime?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  memberships   Membership[]
+  refreshTokens RefreshToken[]
+  auditLogs     AuditLog[]
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Organization {
+  id               String        @id @default(cuid())
+  name             String
+  slug             String        @unique
+  planTier         PlanTier      @default(FREE)
+  stripeCustomerId String?       @unique
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  memberships      Membership[]
+  projects         Project[]
+  apiKeys          ApiKey[]
+  auditLogs        AuditLog[]
+  usageRecords     UsageRecord[]
+  subscription     Subscription?
+}
+
+enum PlanTier {
+  FREE
+  STARTER
+  PRO
+  AGENCY
+}
+
+enum OrgRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+model Membership {
+  id             String       @id @default(cuid())
+  userId         String
+  organizationId String
+  role           OrgRole      @default(MEMBER)
+  createdAt      DateTime     @default(now())
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationId])
+  @@index([organizationId])
+}
+
+model Subscription {
+  id                   String       @id @default(cuid())
+  organizationId       String       @unique
+  stripeSubscriptionId String       @unique
+  status               String
+  tier                 PlanTier
+  currentPeriodEnd     DateTime
+  cancelAtPeriodEnd    Boolean      @default(false)
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+  organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+}
+
+model UsageRecord {
+  id             String       @id @default(cuid())
+  organizationId String
+  metric         String // e.g. "pages_crawled", "articles_generated", "keywords_tracked"
+  amount         Int
+  periodStart    DateTime
+  periodEnd      DateTime
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, metric, periodStart])
+}
+
+model ApiKey {
+  id             String       @id @default(cuid())
+  organizationId String
+  name           String
+  prefix         String // first 8 chars shown in UI
+  keyHash        String       @unique
+  lastUsedAt     DateTime?
+  expiresAt      DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+}
+
+model AuditLog {
+  id             String       @id @default(cuid())
+  organizationId String
+  userId         String?
+  action         String // e.g. "project.created", "member.invited"
+  resource       String?
+  metadata       Json?
+  ipAddress      String?
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Projects (one project = one website under management)
+// ─────────────────────────────────────────────────────────────
+
+model Project {
+  id             String       @id @default(cuid())
+  organizationId String
+  name           String
+  domain         String // canonical origin, e.g. https://example.com
+  settings       Json? // crawl limits, brand voice, locale, schedules
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  crawls         Crawl[]
+  pages          Page[]
+  issues         SeoIssue[]
+  keywords       Keyword[]
+  clusters       KeywordCluster[]
+  articles       Article[]
+  linkSuggestions InternalLinkSuggestion[]
+  competitors    Competitor[]
+  integrations   Integration[]
+
+  @@unique([organizationId, domain])
+  @@index([organizationId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Crawling & Technical SEO
+// ─────────────────────────────────────────────────────────────
+
+enum CrawlStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+model Crawl {
+  id           String      @id @default(cuid())
+  projectId    String
+  status       CrawlStatus @default(QUEUED)
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  pagesCrawled Int         @default(0)
+  stats        Json? // aggregate: avg depth, orphan count, broken links, score
+  error        String?
+  createdAt    DateTime    @default(now())
+  project      Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  issues       SeoIssue[]
+
+  @@index([projectId, createdAt])
+}
+
+model Page {
+  id              String     @id @default(cuid())
+  projectId       String
+  url             String
+  statusCode      Int?
+  title           String?
+  metaDescription String?
+  h1              String?
+  canonicalUrl    String?
+  wordCount       Int?
+  contentHash     String? // duplicate-content detection
+  depth           Int? // clicks from homepage
+  isOrphan        Boolean    @default(false)
+  isIndexable     Boolean    @default(true)
+  lastCrawledAt   DateTime?
+  metadata        Json? // og tags, schema types, headings tree, images
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+  project         Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  issues          SeoIssue[]
+  linksFrom       InternalLinkSuggestion[] @relation("LinkFrom")
+  linksTo         InternalLinkSuggestion[] @relation("LinkTo")
+
+  @@unique([projectId, url])
+  @@index([projectId, isOrphan])
+}
+
+enum IssueSeverity {
+  CRITICAL
+  WARNING
+  INFO
+}
+
+model SeoIssue {
+  id         String        @id @default(cuid())
+  projectId  String
+  crawlId    String?
+  pageId     String?
+  type       String // e.g. "missing_title", "broken_link", "thin_content"
+  severity   IssueSeverity
+  message    String
+  details    Json?
+  resolvedAt DateTime?
+  createdAt  DateTime      @default(now())
+  project    Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  crawl      Crawl?        @relation(fields: [crawlId], references: [id], onDelete: SetNull)
+  page       Page?         @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, severity, resolvedAt])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Keywords, Clusters & Rank Tracking
+// ─────────────────────────────────────────────────────────────
+
+enum KeywordIntent {
+  INFORMATIONAL
+  COMMERCIAL
+  TRANSACTIONAL
+  NAVIGATIONAL
+  LOCAL
+}
+
+model KeywordCluster {
+  id        String    @id @default(cuid())
+  projectId String
+  name      String
+  createdAt DateTime  @default(now())
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  keywords  Keyword[]
+
+  @@index([projectId])
+}
+
+model Keyword {
+  id           String         @id @default(cuid())
+  projectId    String
+  clusterId    String?
+  phrase       String
+  intent       KeywordIntent?
+  searchVolume Int?
+  difficulty   Int? // 0-100
+  cpc          Decimal?       @db.Decimal(10, 2)
+  isTracked    Boolean        @default(false)
+  createdAt    DateTime       @default(now())
+  project      Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  cluster      KeywordCluster? @relation(fields: [clusterId], references: [id], onDelete: SetNull)
+  rankings     Ranking[]
+  articles     Article[]
+
+  @@unique([projectId, phrase])
+  @@index([projectId, isTracked])
+}
+
+model Ranking {
+  id           String   @id @default(cuid())
+  keywordId    String
+  position     Int? // null = not in top 100
+  url          String?
+  serpFeatures Json? // featured snippet, AI overview, local pack…
+  checkedAt    DateTime @default(now())
+  keyword      Keyword  @relation(fields: [keywordId], references: [id], onDelete: Cascade)
+
+  @@index([keywordId, checkedAt])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Content Pipeline
+// ─────────────────────────────────────────────────────────────
+
+enum ArticleStatus {
+  BRIEF
+  DRAFTING
+  DRAFT_READY
+  IN_REVIEW
+  APPROVED
+  SCHEDULED
+  PUBLISHED
+  ARCHIVED
+}
+
+model Article {
+  id              String        @id @default(cuid())
+  projectId       String
+  keywordId       String?
+  title           String
+  slug            String
+  status          ArticleStatus @default(BRIEF)
+  brief           Json? // outline, target audience, tone, entities to cover
+  content         String? // markdown
+  metaTitle       String?
+  metaDescription String?
+  schemaMarkup    Json?
+  publishedUrl    String?
+  publishedAt     DateTime?
+  scheduledFor    DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  project         Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  keyword         Keyword?      @relation(fields: [keywordId], references: [id], onDelete: SetNull)
+
+  @@unique([projectId, slug])
+  @@index([projectId, status])
+}
+
+enum SuggestionStatus {
+  PENDING
+  ACCEPTED
+  DISMISSED
+  APPLIED
+}
+
+model InternalLinkSuggestion {
+  id         String           @id @default(cuid())
+  projectId  String
+  fromPageId String
+  toPageId   String
+  anchorText String
+  reason     String?
+  status     SuggestionStatus @default(PENDING)
+  createdAt  DateTime         @default(now())
+  project    Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  fromPage   Page             @relation("LinkFrom", fields: [fromPageId], references: [id], onDelete: Cascade)
+  toPage     Page             @relation("LinkTo", fields: [toPageId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, status])
+}
+
+// ─────────────────────────────────────────────────────────────
+// Competitors & Integrations
+// ─────────────────────────────────────────────────────────────
+
+model Competitor {
+  id             String    @id @default(cuid())
+  projectId      String
+  domain         String
+  lastAnalyzedAt DateTime?
+  metrics        Json? // top pages, est. traffic, content gaps
+  createdAt      DateTime  @default(now())
+  project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, domain])
+}
+
+enum IntegrationType {
+  WORDPRESS
+  SHOPIFY
+  WEBFLOW
+  GHOST
+  GITHUB
+  GOOGLE_SEARCH_CONSOLE
+  GOOGLE_ANALYTICS
+  GOOGLE_BUSINESS_PROFILE
+  CLOUDFLARE
+  SLACK
+  DISCORD
+  WEBHOOK
+}
+
+model Integration {
+  id        String          @id @default(cuid())
+  projectId String
+  type      IntegrationType
+  status    String          @default("connected")
+  config    Json // credentials encrypted at rest by the API layer before persisting
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  project   Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, type])
+}
