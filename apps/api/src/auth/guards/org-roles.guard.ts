@@ -12,8 +12,9 @@ import { PrismaService } from "../../prisma/prisma.service";
 export const ORG_ROLES_KEY = "org_roles";
 
 /**
- * Restricts a route to members of the organization (identified by the
- * `:orgId` route param) holding one of the given roles.
+ * Restricts a route to members of the organization holding one of the given
+ * roles. The organization is identified by the `:orgId` route param, or — for
+ * project-scoped routes — resolved through the `:projectId` param.
  * Must run after JwtAuthGuard so `request.user` is populated.
  */
 export const RequireOrgRole = (...roles: OrgRole[]) =>
@@ -35,7 +36,19 @@ export class OrgRolesGuard implements CanActivate {
 
     const request = context.switchToHttp().getRequest();
     const userId: string | undefined = request.user?.id;
-    const orgId: string | undefined = request.params?.orgId;
+    let orgId: string | undefined = request.params?.orgId;
+
+    // Project-scoped routes carry :projectId instead of :orgId — resolve
+    // the owning organization so membership can be checked.
+    if (!orgId && request.params?.projectId) {
+      const project = await this.prisma.project.findUnique({
+        where: { id: request.params.projectId },
+        select: { organizationId: true },
+      });
+      if (!project) throw new ForbiddenException();
+      orgId = project.organizationId;
+    }
+
     if (!userId || !orgId) throw new ForbiddenException();
 
     const membership = await this.prisma.membership.findUnique({

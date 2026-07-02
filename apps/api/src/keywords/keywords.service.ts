@@ -56,12 +56,14 @@ export class KeywordsService {
       .slice(0, 200)
       .map((phrase) => {
         const seed = this.hashSeed(phrase);
+        // Unsigned shifts: readUInt32BE can exceed 2^31, and a signed >>
+        // would produce negative difficulty/cpc values
         return {
           phrase,
           intent: this.classifyIntent(phrase),
           searchVolume: 100 + (seed % 4900),
-          difficulty: (seed >> 8) % 100,
-          cpc: Math.round((((seed >> 16) % 5000) / 100) * 100) / 100,
+          difficulty: (seed >>> 8) % 100,
+          cpc: Math.round((((seed >>> 16) % 5000) / 100) * 100) / 100,
         };
       });
 
@@ -127,7 +129,7 @@ export class KeywordsService {
 
   /** Extract 2-4 word phrases from a title-like string. */
   private extractPhrases(text: string): string[] {
-    const words = text
+    const words = this.decodeEntities(text)
       .toLowerCase()
       .replace(/[|–—\-:•·]+/g, " ")
       .replace(/[^a-z0-9\s]/g, "")
@@ -145,6 +147,18 @@ export class KeywordsService {
       }
     }
     return phrases.slice(0, 10);
+  }
+
+  /** Decode the HTML entities that survive title extraction. */
+  private decodeEntities(text: string): string {
+    return text
+      .replace(/&amp;/gi, "&")
+      .replace(/&(#x27;|#39;|apos;|rsquo;)/gi, "'")
+      .replace(/&(quot;|#34;|ldquo;|rdquo;)/gi, '"')
+      .replace(/&(nbsp;|#160;)/gi, " ")
+      .replace(/&(mdash;|ndash;|#8211;|#8212;)/gi, "-")
+      .replace(/&#x?[0-9a-f]+;/gi, " ")
+      .replace(/&[a-z]+;/gi, " ");
   }
 
   private classifyIntent(phrase: string): KeywordIntent {
