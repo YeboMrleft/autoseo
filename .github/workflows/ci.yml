@@ -53,4 +53,4 @@ jobs:
           DATABASE_URL: postgresql://autoseo:autoseo_test@localhost:5432/autoseo
 
       - name: Build
-        run: pnpm build
+        run: pnpm build:all

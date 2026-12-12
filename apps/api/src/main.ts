@@ -32,7 +32,8 @@ async function bootstrap() {
     jsonDocumentUrl: "docs/openapi.json",
   });
 
-  const port = Number(process.env.API_PORT ?? 4000);
+  // Render and most hosts pass the port to bind in PORT
+  const port = Number(process.env.PORT ?? process.env.API_PORT ?? 4000);
   await app.listen(port);
   console.log(`AutoSEO API running on http://localhost:${port} (docs at /docs)`);
 }
