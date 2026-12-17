@@ -1,13 +1,36 @@
+# Matches the live Render setup: the autoseo API web service and its database.
+# DATABASE_URL comes from the database, so it never has to be copied by hand.
 services:
   - type: web
-    name: autoseo-api
-    env: node
-    buildCommand: pnpm install && pnpm --filter @autoseo/api build
-    startCommand: pnpm --filter @autoseo/api start
+    name: autoseo
+    runtime: node
+    plan: free
+    region: oregon
+    repo: https://github.com/YeboMrleft/autoseo
+    branch: main
+    autoDeploy: true
+    buildCommand: npm install && npm run build
+    startCommand: npm run start
     envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: autoseo-db
+          property: connectionString
       - key: OPENAI_API_KEY
-        scope: build,run
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        sync: false
+      - key: JWT_REFRESH_SECRET
+        sync: false
       - key: AI_PROVIDER
         value: openai
       - key: NODE_ENV
         value: production
+
+databases:
+  - name: autoseo-db
+    plan: free
+    region: oregon
+    postgresMajorVersion: "17"
+    databaseName: autoseo_db_mbto
+    user: autoseo_db_mbto_user
